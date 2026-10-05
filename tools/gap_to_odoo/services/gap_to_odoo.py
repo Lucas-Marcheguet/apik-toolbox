@@ -1,15 +1,36 @@
 import logging
+
 import pandas as pd
 
 HOURS_PER_DAY = 7.0
-EXCEL_COLUMN_NAMES = ["Flux", "Sujet", "Light", "MVP", "Full", "Choix", "Description précise fonctionnelle", "Ateliers / Paramétrage", "Coordination / Modélisation", "Développement"]
-ODOO_COLUMN_NAMES = ["type_id.name", "allocated_hours", "name", "flux", "subject", "tag_ids.name"]
+EXCEL_COLUMN_NAMES = [
+    "Flux",
+    "Sujet",
+    "Light",
+    "MVP",
+    "Full",
+    "Choix",
+    "Description précise fonctionnelle",
+    "Ateliers / Paramétrage",
+    "Coordination / Modélisation",
+    "Développement",
+]
+ODOO_COLUMN_NAMES = [
+    "type_id.name",
+    "allocated_hours",
+    "name",
+    "flux",
+    "subject",
+    "tag_ids.name",
+]
 EXCLUDED_CHOICES = ["N/A", "NA", "DROP", "Drop", "drop", "na", "n/a", "", " "]
 
 logger = logging.getLogger(__name__)
 
+
 def ret_to_str(val) -> str:
     return str(val) if val is not None else ""
+
 
 def ret_time_odoo(val) -> tuple[float, bool]:
     if pd.isna(val):
@@ -18,7 +39,8 @@ def ret_time_odoo(val) -> tuple[float, bool]:
         return (float(val) * HOURS_PER_DAY, True)
     else:
         return (float(val) * HOURS_PER_DAY, True)
-    
+
+
 def ret_choice_str(val) -> str:
     if pd.isna(val):
         return ""
@@ -27,6 +49,7 @@ def ret_choice_str(val) -> str:
     else:
         return str(val)
 
+
 def ret_categ_bool(val) -> bool:
     if pd.isna(val):
         return False
@@ -34,6 +57,7 @@ def ret_categ_bool(val) -> bool:
         return True
     else:
         return False
+
 
 COLUMN_MAPPING = {
     "Flux": ret_to_str,
@@ -44,16 +68,17 @@ COLUMN_MAPPING = {
     "Description précise fonctionnelle": ret_to_str,
     "Ateliers / Paramétrage": ret_time_odoo,
     "Coordination / Modélisation": ret_time_odoo,
-    "Développement": ret_time_odoo
+    "Développement": ret_time_odoo,
 }
+
 
 def gap_to_odoo(df: pd.DataFrame) -> pd.DataFrame:
     """
     Transforms a DataFrame from GAP format to Odoo format.
-    
+
     This is a placeholder implementation. The actual transformation logic
     will depend on the specific formats of the input and output data.
-    
+
     Args:
         df: A pandas DataFrame in GAP format.
 
@@ -65,12 +90,14 @@ def gap_to_odoo(df: pd.DataFrame) -> pd.DataFrame:
     # Log the filtered DataFrame
     logger.info("Filtered DataFrame:")
     logger.info("\n%s", df_filtered)
-    
+
     # Apply transformations
     transformed_data = []
-    
+
     for _, row in df_filtered.iterrows():
-        if not row.get("Description précise fonctionnelle") or pd.isna(row.get("Description précise fonctionnelle")):
+        if not row.get("Description précise fonctionnelle") or pd.isna(
+            row.get("Description précise fonctionnelle")
+        ):
             continue
         # Process time columns and sum hours
         dev_hours, dev_valid = ret_time_odoo(row.get("Développement"))
@@ -79,13 +106,14 @@ def gap_to_odoo(df: pd.DataFrame) -> pd.DataFrame:
         is_light = ret_categ_bool(row.get("Light"))
         is_mvp = ret_categ_bool(row.get("MVP"))
         is_full = ret_categ_bool(row.get("Full"))
+        is_post_mvp = ret_categ_bool(row.get("Post MVP"))
 
         total_hours = dev_hours + atel_hours + coord_hours
         if total_hours == 0 and not (is_light or is_mvp or is_full):
             continue
         # Determine type_id.name based on development hours
         type_id_name = "Développement" if dev_valid else "Fonctionnel"
-        
+
         # Build tag_ids.name list
         tags = []
         choice_val = ret_choice_str(row.get("Choix"))
@@ -93,7 +121,10 @@ def gap_to_odoo(df: pd.DataFrame) -> pd.DataFrame:
             tags.append(choice_val)
         elif choice_val in EXCLUDED_CHOICES:
             continue
-        
+
+        if is_post_mvp:
+            tags.append("Post MVP")
+
         # Build transformed row
         transformed_row = {
             "flux": ret_to_str(row.get("Flux")),
@@ -101,10 +132,10 @@ def gap_to_odoo(df: pd.DataFrame) -> pd.DataFrame:
             "type_id.name": type_id_name,
             "name": ret_to_str(row.get("Description précise fonctionnelle")),
             "allocated_hours": total_hours,
-            "tag_ids.name": ",".join(tags) if tags else ""
+            "tag_ids.name": ",".join(tags) if tags else "",
         }
-        
+
         transformed_data.append(transformed_row)
-    
+
     result_df = pd.DataFrame(transformed_data)
     return result_df[ODOO_COLUMN_NAMES]
