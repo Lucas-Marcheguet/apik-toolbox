@@ -15,6 +15,17 @@ EXCEL_COLUMN_NAMES = [
     "Coordination / Modélisation",
     "Développement",
 ]
+# Scope columns (Light / MVP / Full) vary between GAP templates and are read
+# with row.get(), so only these are needed to recognise a GAP worksheet.
+REQUIRED_EXCEL_COLUMNS = [
+    "Flux",
+    "Sujet",
+    "Choix",
+    "Description précise fonctionnelle",
+    "Ateliers / Paramétrage",
+    "Coordination / Modélisation",
+    "Développement",
+]
 ODOO_COLUMN_NAMES = [
     "type_id.name",
     "allocated_hours",
@@ -22,6 +33,7 @@ ODOO_COLUMN_NAMES = [
     "flux",
     "subject",
     "tag_ids.name",
+    "description",
 ]
 EXCLUDED_CHOICES = ["N/A", "NA", "DROP", "Drop", "drop", "na", "n/a", "", " "]
 
@@ -29,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 
 def ret_to_str(val) -> str:
-    return str(val) if val is not None else ""
+    return "" if val is None or pd.isna(val) else str(val)
 
 
 def ret_time_odoo(val) -> tuple[float, bool]:
@@ -106,10 +118,13 @@ def gap_to_odoo(df: pd.DataFrame) -> pd.DataFrame:
         is_light = ret_categ_bool(row.get("Light"))
         is_mvp = ret_categ_bool(row.get("MVP"))
         is_full = ret_categ_bool(row.get("Full"))
-        is_post_mvp = ret_categ_bool(row.get("Post MVP"))
+        is_post_mdv = ret_categ_bool(row.get("Post Mdv"))
+        is_mdv = ret_categ_bool(row.get("Mdv"))
 
         total_hours = dev_hours + atel_hours + coord_hours
-        if total_hours == 0 and not (is_light or is_mvp or is_full):
+        if total_hours == 0 and not (
+            is_light or is_mvp or is_full or is_post_mdv or is_mdv
+        ):
             continue
         # Determine type_id.name based on development hours
         type_id_name = "Développement" if dev_valid else "Fonctionnel"
@@ -122,8 +137,9 @@ def gap_to_odoo(df: pd.DataFrame) -> pd.DataFrame:
         elif choice_val in EXCLUDED_CHOICES:
             continue
 
-        if is_post_mvp:
-            tags.append("Post MVP")
+        if is_post_mdv:
+            logger.info("helfdflgjdflqgj")
+            tags.append("Post Mdv")
 
         # Build transformed row
         transformed_row = {
@@ -133,6 +149,7 @@ def gap_to_odoo(df: pd.DataFrame) -> pd.DataFrame:
             "name": ret_to_str(row.get("Description précise fonctionnelle")),
             "allocated_hours": total_hours,
             "tag_ids.name": ",".join(tags) if tags else "",
+            "description": ret_to_str(row.get("Commentaire")),
         }
 
         transformed_data.append(transformed_row)

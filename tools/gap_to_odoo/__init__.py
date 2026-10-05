@@ -10,6 +10,7 @@ then export it back as an xlsx file.
 import logging
 import io
 import json
+import warnings
 from pathlib import Path
 
 import pandas as pd
@@ -17,7 +18,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from fastapi.templating import Jinja2Templates
 
-from .services.gap_to_odoo import gap_to_odoo, EXCEL_COLUMN_NAMES
+from .services.gap_to_odoo import gap_to_odoo, REQUIRED_EXCEL_COLUMNS
 
 TOOL_DIR = Path(__file__).parent
 
@@ -64,17 +65,24 @@ async def upload(request: Request, file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=f"Unsupported file type: {suffix}")
     contents = await file.read()
     try:
-        sheets = pd.read_excel(io.BytesIO(contents), sheet_name=None, header=1)
+        with warnings.catch_warnings():
+            # openpyxl drops unsupported extensions (data validation, slicers) on read;
+            # harmless here since only cell values are used.
+            warnings.filterwarnings("ignore", category=UserWarning, module="openpyxl")
+            sheets = pd.read_excel(io.BytesIO(contents), sheet_name=None, header=1)
         # Fuse all worksheets into one DataFrame (if multiple sheets exist)
-        # Get worksheet only if you can find EXCEL_COLUMN_NAMES in it, otherwise skip
+        # Get worksheet only if you can find REQUIRED_EXCEL_COLUMNS in it, otherwise skip
         # Log all sheet.columns for debugging
         for sheet_name, sheet in sheets.items():
             if sheet is not None and not sheet.empty:
                 logger.info(f"Sheet '{sheet_name}' columns: {list(sheet.columns)}")
-        df = pd.concat(
-            [sheet for sheet in sheets.values() if sheet is not None and not sheet.empty and set(EXCEL_COLUMN_NAMES).issubset(set(sheet.columns))],
-            ignore_index=True
-        )
+        gap_sheets = [
+            sheet for sheet in sheets.values()
+            if sheet is not None and not sheet.empty and set(REQUIRED_EXCEL_COLUMNS).issubset(set(sheet.columns))
+        ]
+        if not gap_sheets:
+            raise ValueError(f"No worksheet contains the required columns: {', '.join(REQUIRED_EXCEL_COLUMNS)}")
+        df = pd.concat(gap_sheets, ignore_index=True)
         logger.info(f"Loaded {len(df)} rows from file '{file.filename}' after concatenating sheets")    
         df = gap_to_odoo(df)
     except Exception as exc:
